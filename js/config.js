@@ -17,22 +17,27 @@ class ContinuumConfig {
         this._initNetwork();
     }
 
-    _seededRandom(seed) {
-        let x = Math.sin(seed++) * 10000;
-        return x - Math.floor(x);
+    _createRng(seed) {
+        let state = (seed >>> 0) || 1;
+        return () => {
+            state = (state + 0x6D2B79F5) >>> 0;
+            let t = Math.imul(state ^ (state >>> 15), 1 | state);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
+        };
     }
 
     _initNodes(seed) {
         let nodeId = 0;
-        let s = seed;
+        const rng = this._createRng(seed);
 
         // 1. Edge Nodes (64 nodes)
         for (let i = 0; i < this.numEdgeNodes; i++) {
-            const cores = [4, 6, 8][Math.floor(this._seededRandom(s++) * 3)];
-            const gflops = 15.0 + this._seededRandom(s++) * 25.0;
-            const ram = [8.0, 12.0, 16.0][Math.floor(this._seededRandom(s++) * 3)];
-            const pIdle = 4.0 + this._seededRandom(s++) * 2.0;
-            const pMax = 30.0 + this._seededRandom(s++) * 10.0;
+            const cores = [4, 6, 8][Math.floor(rng() * 3)];
+            const gflops = 15.0 + rng() * 25.0;
+            const ram = [8.0, 12.0, 16.0][Math.floor(rng() * 3)];
+            const pIdle = 4.0 + rng() * 2.0;
+            const pMax = 30.0 + rng() * 10.0;
 
             this.nodes[nodeId] = {
                 nodeId, tier: 'Edge', subRegion: 'Edge_Grid', numCores: cores,
@@ -44,9 +49,9 @@ class ContinuumConfig {
 
         // 2. Private DC Nodes (32 nodes)
         for (let i = 0; i < this.numPrivateNodes; i++) {
-            const gflops = 180.0 + this._seededRandom(s++) * 80.0;
-            const pIdle = 110.0 + this._seededRandom(s++) * 20.0;
-            const pMax = 430.0 + this._seededRandom(s++) * 40.0;
+            const gflops = 180.0 + rng() * 80.0;
+            const pIdle = 110.0 + rng() * 20.0;
+            const pMax = 430.0 + rng() * 40.0;
 
             this.nodes[nodeId] = {
                 nodeId, tier: 'Private', subRegion: 'Private_DC', numCores: 64,
@@ -59,9 +64,9 @@ class ContinuumConfig {
         // 3. Public Cloud Nodes (32 nodes: 16 Hydro, 16 Thermal)
         for (let i = 0; i < this.numPublicNodes; i++) {
             const subReg = i < 16 ? 'Public_Region1_Hydro' : 'Public_Region2_Thermal';
-            const gflops = 450.0 + this._seededRandom(s++) * 300.0;
-            const pIdle = 140.0 + this._seededRandom(s++) * 20.0;
-            const pMax = 670.0 + this._seededRandom(s++) * 60.0;
+            const gflops = 450.0 + rng() * 300.0;
+            const pIdle = 140.0 + rng() * 20.0;
+            const pMax = 670.0 + rng() * 60.0;
             const cost = subReg === 'Public_Region1_Hydro' ? 0.00015 : 0.00011;
 
             this.nodes[nodeId] = {

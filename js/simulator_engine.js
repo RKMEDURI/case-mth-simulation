@@ -32,21 +32,27 @@ class DiscreteEventSimulator {
             const targetNode = this.config.nodes[targetNodeId];
             const originNode = this.config.nodes[task.originNodeId];
 
-            const linkKey = `${originNode.tier}_${targetNode.tier}`;
-            const netLink = this.config.networkLinks[linkKey] || this.config.networkLinks['Public_Public'];
+            let netDuration = 0.0;
+            let eNetKwh = 0.0;
+            let cNetKg = 0.0;
 
-            const dataMb = task.payloadInMb + task.payloadOutMb;
-            const netDuration = (dataMb * 8.0) / netLink.bandwidthMbps + (netLink.latencyMs / 1000.0);
+            if (targetNodeId !== task.originNodeId) {
+                const linkKey = `${originNode.tier}_${targetNode.tier}`;
+                const netLink = this.config.networkLinks[linkKey] || this.config.networkLinks['Public_Public'];
 
-            const eNetJoules = (task.payloadInMb * netLink.betaTx) + (task.payloadOutMb * netLink.betaRx);
-            const eNetKwh = eNetJoules / 3.6e6;
-            const ciNet = this.carbonTracker.getCarbonIntensity(targetNode.subRegion, currentTime);
-            const cNetKg = (eNetKwh * ciNet) / 1000.0;
+                const dataMb = task.payloadInMb + task.payloadOutMb;
+                netDuration = (dataMb * 8.0) / netLink.bandwidthMbps + (netLink.latencyMs / 1000.0);
+
+                const eNetJoules = (task.payloadInMb * netLink.betaTx) + (task.payloadOutMb * netLink.betaRx);
+                eNetKwh = eNetJoules / 3.6e6;
+                const ciNet = this.carbonTracker.getCarbonIntensity(targetNode.subRegion, currentTime);
+                cNetKg = (eNetKwh * ciNet) / 1000.0;
+            }
 
             totalEnergyKwh += eNetKwh;
             totalCarbonKg += cNetKg;
 
-            const availTime = nodeNextAvailable[targetNodeId] || currentTime;
+            const availTime = nodeNextAvailable[targetNodeId] ?? currentTime;
             const startExecTime = Math.max(currentTime, availTime) + netDuration;
 
             const effectiveGflops = targetNode.computeGflops * freqFactor;
@@ -83,6 +89,7 @@ class DiscreteEventSimulator {
             slaViolationRatio: Math.round(svr * 100) / 100,
             totalEnergyKwh: Math.round(totalEnergyKwh * 100) / 100,
             totalCarbonKg: Math.round(totalCarbonKg * 100) / 100,
+            rawCarbonKg: totalCarbonKg,
             carbonAbatementIndex: 0.0,
             avgTurnaroundTimeSec: Math.round(avgTurnaround * 100) / 100,
             tierDistribution: tierCounts
