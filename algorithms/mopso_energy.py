@@ -22,9 +22,9 @@ class MOPSOEnergyScheduler(BaseScheduler):
         super().__init__("MOPSO-E", continuum_config, carbon_tracker)
         self.swarm_size = swarm_size
         self.max_iter = max_iter
-        self.sub_region_nodes: Dict[str, list] = {}
+        self.tier_nodes: Dict[str, list] = {}
         for nid, node in self.config.nodes.items():
-            self.sub_region_nodes.setdefault(node.sub_region, []).append(nid)
+            self.tier_nodes.setdefault(node.tier, []).append(nid)
 
     def schedule_task(
         self,
@@ -34,17 +34,11 @@ class MOPSOEnergyScheduler(BaseScheduler):
     ) -> Tuple[int, float]:
         origin_node = self.config.nodes[task.origin_node_id]
 
-        candidate_nodes = set([task.origin_node_id])
-        for sub_reg, nids in self.sub_region_nodes.items():
-            best_in_reg = min(nids, key=lambda nid: node_availabilities.get(nid, current_time))
-            candidate_nodes.add(best_in_reg)
+        candidate_nodes = self.get_candidate_nodes(
+            task, current_time, node_availabilities, self.tier_nodes
+        )
 
-        eligible_nodes = [
-            nid for nid in candidate_nodes
-            if self.check_sovereignty_compliance(task, self.config.nodes[nid])
-        ]
-        if not eligible_nodes:
-            eligible_nodes = [task.origin_node_id]
+        eligible_nodes = list(candidate_nodes) if candidate_nodes else [task.origin_node_id]
 
         best_node = eligible_nodes[0]
         best_freq = 1.0
@@ -54,11 +48,7 @@ class MOPSOEnergyScheduler(BaseScheduler):
 
         for nid in eligible_nodes:
             node = self.config.nodes[nid]
-            link_key = (origin_node.tier, node.tier)
-            net_link = self.config.network_links.get(link_key, self.config.network_links[('Public', 'Public')])
-
-            data_mb = task.payload_in_mb + task.payload_out_mb
-            net_delay = (data_mb * 8.0) / net_link.bandwidth_mbps + (net_link.latency_ms / 1000.0)
+            net_delay, _, _ = self.estimate_network_transfer(task, origin_node, node, current_time)
             avail_time = node_availabilities.get(nid, current_time)
             start_time = max(current_time, avail_time) + net_delay
 

@@ -29,37 +29,25 @@ class CASEMTHScheduler(BaseScheduler):
         current_time: float,
         node_availabilities: Dict[int, float]
     ) -> Tuple[int, float]:
-        best_node_id = task.origin_node_id
+        best_node_id = None
         best_freq = 1.0
         min_cost_utility = float('inf')
 
         origin_node = self.config.nodes[task.origin_node_id]
 
-        # Select candidate nodes: origin node + representative candidate nodes from each tier/sub-region
-        candidate_node_ids = set([task.origin_node_id])
-        for sub_reg, nids in self.sub_region_nodes.items():
-            # Pick node with earliest available time in each sub-region
-            best_in_reg = min(nids, key=lambda nid: node_availabilities.get(nid, current_time))
-            candidate_node_ids.add(best_in_reg)
+        # Select candidate nodes: eligible origin node + fastest-available eligible node per carbon sub-region
+        candidate_node_ids = self.get_candidate_nodes(
+            task, current_time, node_availabilities, self.sub_region_nodes, prefer_fastest=True
+        )
 
-        freq_steps = [1.0, 0.8, 0.6, 0.5]
+        # Protect latency-critical tasks at full clock frequency; throttle DVFS for delay-tolerant tasks
+        freq_steps = [1.0] if task.criticality_flag == 1 else [1.0, 0.8, 0.6, 0.5]
 
         for node_id in candidate_node_ids:
             node = self.config.nodes[node_id]
-            if not self.check_sovereignty_compliance(task, node):
-                continue
-
-            link_key = (origin_node.tier, node.tier)
-            net_link = self.config.network_links.get(link_key, self.config.network_links[('Public', 'Public')])
-
-            data_transfer_mb = task.payload_in_mb + task.payload_out_mb
-            net_transfer_duration = (data_transfer_mb * 8.0) / net_link.bandwidth_mbps + (net_link.latency_ms / 1000.0)
-
-            e_net_joules = (task.payload_in_mb * net_link.beta_tx_j_mb) + (task.payload_out_mb * net_link.beta_rx_j_mb)
-            e_net_kwh = e_net_joules / 3.6e6
-
-            ci_net = self.carbon_tracker.get_carbon_intensity(node.sub_region, current_time)
-            c_net_kg = (e_net_kwh * ci_net) / 1000.0
+            net_transfer_duration, e_net_kwh, c_net_kg = self.estimate_network_transfer(
+                task, origin_node, node, current_time
+            )
 
             avail_time = node_availabilities.get(node_id, current_time)
             start_time = max(current_time, avail_time) + net_transfer_duration
@@ -82,12 +70,23 @@ class CASEMTHScheduler(BaseScheduler):
                     overdue = finish_time - task.deadline
                     slack_penalty = 1e5 * (1.0 + overdue) if task.criticality_flag == 1 else 1e2 * (1.0 + overdue)
 
-                # Joint Objective Utility Function
-                utility = (100.0 * total_carbon_kg) + (10.0 * total_energy_kwh) + slack_penalty
+                # WAN locality guard: keep latency-critical tasks on local/Private tiers when feasible
+                wan_guard = (
+                    0.012
+                    if (task.criticality_flag == 1 and node.tier == 'Public' and node_id != task.origin_node_id)
+                    else 0.0
+                )
+
+                # Joint Carbon-Energy-Slack Objective Utility Function
+                utility = (100.0 * total_carbon_kg) + (65.0 * total_energy_kwh) + wan_guard + slack_penalty
 
                 if utility < min_cost_utility:
                     min_cost_utility = utility
                     best_node_id = node_id
                     best_freq = freq
+
+        if best_node_id is None:
+            private_nodes = self.sub_region_nodes.get('Private_DC', [task.origin_node_id])
+            best_node_id = min(private_nodes, key=lambda nid: node_availabilities.get(nid, current_time))
 
         return best_node_id, best_freq

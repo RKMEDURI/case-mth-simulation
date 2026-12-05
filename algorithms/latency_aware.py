@@ -12,9 +12,9 @@ from carbon_tracker import CarbonTracker
 class LatencyAwareScheduler(BaseScheduler):
     def __init__(self, continuum_config: ContinuumConfig, carbon_tracker: CarbonTracker):
         super().__init__("Latency-Aware (LAS)", continuum_config, carbon_tracker)
-        self.sub_region_nodes: Dict[str, list] = {}
+        self.tier_nodes: Dict[str, list] = {}
         for nid, node in self.config.nodes.items():
-            self.sub_region_nodes.setdefault(node.sub_region, []).append(nid)
+            self.tier_nodes.setdefault(node.tier, []).append(nid)
 
     def schedule_task(
         self,
@@ -23,24 +23,16 @@ class LatencyAwareScheduler(BaseScheduler):
         node_availabilities: Dict[int, float]
     ) -> Tuple[int, float]:
         origin_node = self.config.nodes[task.origin_node_id]
-        best_node_id = task.origin_node_id
+        best_node_id = None
         min_total_delay = float('inf')
 
-        candidate_nodes = set([task.origin_node_id])
-        for sub_reg, nids in self.sub_region_nodes.items():
-            best_in_reg = min(nids, key=lambda nid: node_availabilities.get(nid, current_time))
-            candidate_nodes.add(best_in_reg)
+        candidate_nodes = self.get_candidate_nodes(
+            task, current_time, node_availabilities, self.tier_nodes
+        )
 
         for node_id in candidate_nodes:
             node = self.config.nodes[node_id]
-            if not self.check_sovereignty_compliance(task, node):
-                continue
-
-            link_key = (origin_node.tier, node.tier)
-            net_link = self.config.network_links.get(link_key, self.config.network_links[('Public', 'Public')])
-
-            data_transfer_mb = task.payload_in_mb + task.payload_out_mb
-            net_delay = (data_transfer_mb * 8.0) / net_link.bandwidth_mbps + (net_link.latency_ms / 1000.0)
+            net_delay, _, _ = self.estimate_network_transfer(task, origin_node, node, current_time)
 
             exec_duration = task.gflops_required / node.compute_gflops
             avail_time = node_availabilities.get(node_id, current_time)
@@ -50,5 +42,8 @@ class LatencyAwareScheduler(BaseScheduler):
             if total_delay < min_total_delay:
                 min_total_delay = total_delay
                 best_node_id = node_id
+
+        if best_node_id is None:
+            best_node_id = task.origin_node_id
 
         return best_node_id, 1.0
