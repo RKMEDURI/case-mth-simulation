@@ -85,17 +85,23 @@ class DiscreteEventSimulator:
                 origin_node = self.config.nodes[task.origin_node_id]
 
                 # 2. Network Transmission Dissipation & Latency
-                link_key = (origin_node.tier, target_node.tier)
-                net_link = self.config.network_links.get(link_key, self.config.network_links[('Public', 'Public')])
+                # Local execution on the origin node incurs zero network transfer delay or energy.
+                if target_node_id == task.origin_node_id:
+                    net_duration = 0.0
+                    e_net_kwh = 0.0
+                    c_net_kg = 0.0
+                else:
+                    link_key = (origin_node.tier, target_node.tier)
+                    net_link = self.config.network_links.get(link_key, self.config.network_links[('Public', 'Public')])
 
-                data_mb = task.payload_in_mb + task.payload_out_mb
-                net_duration = (data_mb * 8.0) / net_link.bandwidth_mbps + (net_link.latency_ms / 1000.0)
+                    data_mb = task.payload_in_mb + task.payload_out_mb
+                    net_duration = (data_mb * 8.0) / net_link.bandwidth_mbps + (net_link.latency_ms / 1000.0)
 
-                # Network Energy and Carbon
-                e_net_joules = (task.payload_in_mb * net_link.beta_tx_j_mb) + (task.payload_out_mb * net_link.beta_rx_j_mb)
-                e_net_kwh = e_net_joules / 3.6e6
-                ci_net = self.carbon_tracker.get_carbon_intensity(target_node.sub_region, current_time)
-                c_net_kg = (e_net_kwh * ci_net) / 1000.0
+                    # Network Energy and Carbon
+                    e_net_joules = (task.payload_in_mb * net_link.beta_tx_j_mb) + (task.payload_out_mb * net_link.beta_rx_j_mb)
+                    e_net_kwh = e_net_joules / 3.6e6
+                    ci_net = self.carbon_tracker.get_carbon_intensity(target_node.sub_region, current_time)
+                    c_net_kg = (e_net_kwh * ci_net) / 1000.0
 
                 total_energy_kwh += e_net_kwh
                 total_carbon_kg += c_net_kg

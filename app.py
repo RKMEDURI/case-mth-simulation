@@ -201,6 +201,7 @@ def run_simulation():
     simulator = DiscreteEventSimulator(cfg, tracker)
     results_data = []
 
+    sp_res = None
     sp_carbon = None
     if 'sp' in selected:
         sp_res = simulator.run_simulation(all_schedulers['sp'], workload)
@@ -209,8 +210,11 @@ def run_simulation():
     for key in selected:
         if key not in all_schedulers:
             continue
-        scheduler = all_schedulers[key]
-        res = simulator.run_simulation(scheduler, workload)
+        if key == 'sp' and sp_res is not None:
+            res = sp_res
+        else:
+            scheduler = all_schedulers[key]
+            res = simulator.run_simulation(scheduler, workload)
 
         abatement = 0.0
         if sp_carbon and sp_carbon > 0:

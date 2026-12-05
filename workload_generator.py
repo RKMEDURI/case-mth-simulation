@@ -117,8 +117,15 @@ class WorkloadGenerator:
             else:
                 slack = float(np.random.uniform(0.50, 4.00))
 
-            # Baseline execution duration τ_base on a nominal 50 GFLOPS compute core
-            tau_base = gflops_required / 50.0  # seconds
+            # Baseline execution duration τ_base on nominal 50 GFLOPS compute core
+            # plus nominal continuum uplink transfer latency (113.2 Mbps Edge 5G reference, 5 Gbps DC Direct)
+            total_payload_mb = d_in + d_out
+            if origin_node < 64:
+                net_nominal = (total_payload_mb * 8.0) / 113.2 + 0.025
+            else:
+                net_nominal = (total_payload_mb * 8.0) / 5000.0 + 0.015
+
+            tau_base = (gflops_required / 50.0) + net_nominal  # seconds
             deadline = arrival_time + tau_base * (1.0 + slack)
 
             tasks.append(TaskWorkload(
