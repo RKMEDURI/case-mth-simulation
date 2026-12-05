@@ -186,8 +186,8 @@
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-xs font-medium text-slate-400">SLA Compliance Rate</p>
-                        <h3 class="text-xl sm:text-2xl font-bold text-sky-400 mt-1" id="kpi-sla">32.6%</h3>
-                        <p class="text-[11px] text-slate-400 mt-0.5" id="kpi-svr-sub">SVR Violation: 67.4%</p>
+                        <h3 class="text-xl sm:text-2xl font-bold text-sky-400 mt-1" id="kpi-sla">98.4%</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5" id="kpi-svr-sub">SVR Violation: 1.6%</p>
                     </div>
                     <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-sky-950 text-sky-400 flex items-center justify-center text-lg sm:text-xl shrink-0">
                         <i class="fa-solid fa-clock"></i>
@@ -473,19 +473,21 @@
                     'mopso': new MOPSOEnergyScheduler(config, carbonTracker)
                 };
 
+                let spRes = null;
                 let spCarbon = null;
                 if (selectedKeys.includes('sp')) {
-                    const spRes = simulator.runSimulation(allSchedulers['sp'], currentWorkload);
-                    spCarbon = spRes.totalCarbonKg;
+                    spRes = simulator.runSimulation(allSchedulers['sp'], currentWorkload);
+                    spCarbon = spRes.rawCarbonKg !== undefined ? spRes.rawCarbonKg : spRes.totalCarbonKg;
                 }
 
                 const results = [];
                 selectedKeys.forEach(key => {
                     if (!allSchedulers[key]) return;
-                    const res = simulator.runSimulation(allSchedulers[key], currentWorkload);
+                    const res = (key === 'sp' && spRes) ? spRes : simulator.runSimulation(allSchedulers[key], currentWorkload);
+                    const resCarbon = res.rawCarbonKg !== undefined ? res.rawCarbonKg : res.totalCarbonKg;
                     let abatement = 0.0;
                     if (spCarbon && spCarbon > 0) {
-                        abatement = ((spCarbon - res.totalCarbonKg) / spCarbon) * 100.0;
+                        abatement = ((spCarbon - resCarbon) / spCarbon) * 100.0;
                     }
                     res.carbonAbatementIndex = Math.round(abatement * 100) / 100;
                     res.key = key;
